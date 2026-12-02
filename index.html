@@ -51,15 +51,19 @@ const hv=(a,b)=>{const r=Math.PI/180,x=(b[1]-a[1])*r*Math.cos((a[0]+b[0])*r/2),y
 let U=null,view='ex',T='bnb',me=[-1.2864,36.8172],PIN=null;
 function toast(m){const e=$('#toast');e.textContent=m;e.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display='none',4000)}
 
-sb.auth.onAuthStateChange((_e,s)=>{U=s?.user||null;$('#au').textContent=U?'Log out':'Log in';show()});
-$('#au').onclick=()=>U?sb.auth.signOut():go('ho');
+let AFTER=null;
+sb.auth.onAuthStateChange((_e,s)=>{const was=U;U=s?.user||null;$('#au').textContent=U?'Log out':'Log in';
+  if(U&&!was&&$('#em'))closeM();
+  if((was&&was.id)!==(U&&U.id))show();
+  if(U&&AFTER){const f=AFTER;AFTER=null;setTimeout(f,300)}});
+$('#au').onclick=()=>U?sb.auth.signOut():openAuth();
 document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>go(b.dataset.v));
 function go(v){view=v;document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));show()}
 function show(){view==='ex'?explore():view==='in'?inbox():host()}
 
 /* ---------- Explore: real listings near you ---------- */
 function explore(){
-  $('#v').innerHTML=`<div class="seg">${[['bnb','Stays'],['rent','Rent'],['buy','Buy']].map(([k,n])=>`<button class="hb ${T===k?'on':''}" style="color:var(--ink)" data-t="${k}">${n}</button>`).join('')}<button class="hb" id="lc" style="color:var(--ink)">\u{1F4CD} Near me</button></div><div id="map"></div><div id="ls"></div>`;
+  $('#v').innerHTML=`<div class="seg">${[['bnb','BnBs'],['rent','Rent'],['buy','Buy']].map(([k,n])=>`<button class="hb ${T===k?'on':''}" style="color:var(--ink)" data-t="${k}">${n}</button>`).join('')}<button class="hb" id="lc" style="color:var(--ink)">\u{1F4CD} Near me</button></div><div id="map"></div><div id="ls"></div>`;
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));load()});
   $('#lc').onclick=()=>navigator.geolocation?.getCurrentPosition(p=>{me=[p.coords.latitude,p.coords.longitude];load()},()=>toast('Allow location access to see homes near you.'));
   load();track();
@@ -117,16 +121,19 @@ function track(){stopTrack();LAST=null;if(!navigator.geolocation)return;
     ()=>toast('Allow location access so the map can follow you.'),{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
 
 /* ---------- Host: log in, then add a listing ---------- */
-function host(){stopTrack();
-  if(!U)return $('#v').innerHTML=`<h2>Log in to list a home</h2><label for="em">Email</label><input id="em" type="email" autocomplete="email"><label for="pw">Password (6+ characters)</label><input id="pw" type="password" autocomplete="current-password"><button class="btn" id="li">Log in</button><button class="btn alt" id="su">Create account</button>`,
-    $('#li').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});if(error)toast(error.message)},
-    $('#su').onclick=async()=>{const {data,error}=await sb.auth.signUp({email:$('#em').value.trim(),password:$('#pw').value});if(error)return toast(error.message);toast(data.session?'Account created.':'Check your email to confirm your account, then log in.')};
+async function host(){stopTrack();
+  if(!U)return $('#v').innerHTML=`<h2>List your home</h2><p>Anyone can browse homes and send requests. To list a home you need an account plus a short host sign-up.</p><button class="btn" id="hl">Log in or sign up</button>`,
+    $('#hl').onclick=()=>openAuth('Log in or create an account to become a host.');
+  const {data:pr}=await sb.from('profiles').select('is_host,full_name').eq('id',U.id).maybeSingle();
+  if(!pr||!pr.is_host)return $('#v').innerHTML=`<h2>Become a host</h2><p class="mu">One more quick step. Guests never need to do this.</p><label for="hn2">Your full name</label><input id="hn2" value="${esc(pr?.full_name||'')}"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="hc" style="width:auto;margin:3px 0 0"> I own the homes I list, or I am allowed to list them for the owner, and the details I give are true.</label><button class="btn" id="bh">Become a host</button>`,
+    $('#bh').onclick=async()=>{const n=$('#hn2').value.trim();if(!n)return toast('Enter your name.');if(!$('#hc').checked)return toast('Please tick the box to continue.');
+      const {error}=await sb.from('profiles').update({is_host:true,full_name:n}).eq('id',U.id);if(error)return toast(error.message);toast('You are now a host.');host()};
   $('#v').innerHTML=`<h2>List a home</h2><label for="ty">Type</label><select id="ty"><option value="bnb">BnB (per night)</option><option value="rent">Rent (per month)</option><option value="buy">For sale</option></select>
 <label for="ti">Title</label><input id="ti" placeholder="e.g. Bright 1BR near the stage"><label for="ar">Area</label><input id="ar" placeholder="e.g. Kilimani">
 <label for="pr">Price (KES)</label><input id="pr" type="number" inputmode="numeric"><label for="bd">Bedrooms (0 = studio)</label><input id="bd" type="number" value="1" min="0">
 <label for="lm">Landmark and directions</label><input id="lm" placeholder="e.g. Behind Naivas, 5 min from the stage">
 <label>Location</label><button class="btn alt" id="pn" type="button">\u{1F4CD} Pin my current location</button><div class="mu" id="ps" style="margin:6px 0 10px">${PIN?'Pinned: '+PIN.lat.toFixed(5)+', '+PIN.lng.toFixed(5):'Stand at the house, tap the button, or tap the map to place the pin.'}</div><div id="pm"></div>
-<label for="ph">Photos (up to 5)</label><input id="ph" type="file" accept="image/*" multiple><button class="btn" id="sb">Submit listing</button><h2>Your listings</h2><div id="my"></div>`;
+<label for="wa">WhatsApp number (guests use it for video calls)</label><input id="wa" inputmode="tel" maxlength="10" placeholder="0712345678"><label for="ph">Photos (up to 5)</label><input id="ph" type="file" accept="image/*" multiple><button class="btn" id="sb">Submit listing</button><h2>Your listings</h2><div id="my"></div>`;
   window.setPin=null;
   if(GKEY)hostG();else if(window.L){if(M)M.remove();const c=PIN?[PIN.lat,PIN.lng]:me;M=L.map('pm').setView(c,PIN?17:13);tiles().addTo(M);let mk=null;
     const set=ll=>{PIN={lat:ll.lat,lng:ll.lng};$('#ps').textContent='Pinned: '+PIN.lat.toFixed(5)+', '+PIN.lng.toFixed(5);
@@ -142,10 +149,12 @@ async function submit(){
   const title=$('#ti').value.trim(),price=+$('#pr').value;
   if(!title||!price)return toast('Add a title and a price.');
   if(!PIN)return toast('Pin the home\u2019s location first.');
+  const wa=$('#wa').value.trim();if(!/^(07|01)\d{8}$/.test(wa))return toast('Add the WhatsApp number guests can call you on, like 0712345678.');
   $('#sb').disabled=true;
   await sb.from('profiles').update({is_host:true}).eq('id',U.id);
   const {data:l,error}=await sb.from('listings').insert({host_id:U.id,type:$('#ty').value,title,area:$('#ar').value.trim()||'Nairobi',landmark:$('#lm').value.trim(),price_kes:price,bedrooms:+$('#bd').value,location:`SRID=4326;POINT(${PIN.lng} ${PIN.lat})`,location_pinned:true}).select('id').single();
   if(error){$('#sb').disabled=false;return toast('Could not save: '+error.message)}
+  const ct=await sb.from('listing_contacts').insert({listing_id:l.id,whatsapp:'254'+wa.slice(1)});if(ct.error)toast('Saved, but the WhatsApp number could not be stored: '+ct.error.message);
   let i=0;for(const f of [...$('#ph').files].slice(0,5)){const path=`${U.id}/${l.id}/${i}.jpg`,up=await sb.storage.from('listing-photos').upload(path,await shrink(f),{contentType:'image/jpeg'});
     if(up.error)toast('Photo upload failed: '+up.error.message);else await sb.from('listing_media').insert({listing_id:l.id,kind:'photo',storage_path:path,sort:i});i++}
   PIN=null;toast('Submitted. It goes live after approval.');host();
@@ -155,7 +164,14 @@ let CV=null,CT=null;
 const openM=html=>{$('#pn').innerHTML=html;$('#md').classList.add('open')};
 function closeM(){$('#md').classList.remove('open');clearInterval(CT);CV=null}
 $('#md').onclick=e=>{if(e.target.id==='md')closeM()};
-function need(){if(U)return true;closeM();go('ho');toast('Log in first.');return false}
+function need(after){if(U)return true;AFTER=after||null;openAuth('Log in or sign up to continue.');return false}
+function openAuth(msg){
+  openM(`<button class="x" onclick="closeM()" aria-label="Close">\u2715</button><h2>Log in or sign up</h2><p class="mu">${esc(msg||'It takes a few seconds. You only need an email and a password.')}</p>
+  <label for="em">Email</label><input id="em" type="email" autocomplete="email"><label for="pw">Password (6+ characters)</label><input id="pw" type="password" autocomplete="current-password">
+  <button class="btn" id="li">Log in</button><button class="btn alt" id="su">Create account</button><p class="mu">Phone number sign-in is coming soon.</p>`);
+  $('#li').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#em').value.trim(),password:$('#pw').value});if(error)toast(error.message)};
+  $('#su').onclick=async()=>{const {data,error}=await sb.auth.signUp({email:$('#em').value.trim(),password:$('#pw').value});if(error)return toast(error.message);if(!data.session)toast('Check your email to confirm your account, then log in.')};
+}
 
 async function openL(id){
   openM('<p class="mu">Loading\u2026</p>');
@@ -175,7 +191,7 @@ async function openL(id){
 }
 
 async function openChat(lid){
-  if(!need())return;
+  if(!need(()=>openChat(lid)))return;
   let {data:c}=await sb.from('conversations').select('id').eq('listing_id',lid).eq('seeker_id',U.id).maybeSingle();
   if(!c){const {data:h}=await sb.from('listings').select('host_id').eq('id',lid).single();
     const r=await sb.from('conversations').insert({listing_id:lid,seeker_id:U.id,host_id:h.host_id}).select('id').single();
@@ -198,7 +214,7 @@ async function sendMsg(){
 }
 
 async function openBook(id){
-  if(!need())return;
+  if(!need(()=>openBook(id)))return;
   const {data:l}=await sb.from('listings').select('type,title,price_kes,accepted_payments').eq('id',id).single();
   const bnb=l.type==='bnb',cash=(l.accepted_payments||[]).includes('cash');
   openM(`<button class="x" onclick="closeM()" aria-label="Close">\u2715</button><h2>${bnb?'Request to book':'Request a viewing'}</h2><div class="mu">${esc(l.title)}</div>
@@ -221,7 +237,7 @@ async function openBook(id){
 
 async function inbox(){
   stopTrack();
-  if(!U)return $('#v').innerHTML='<h2>Inbox</h2><p class="mu">Log in from the Host tab to see your messages and requests.</p>';
+  if(!U)return $('#v').innerHTML='<h2>Inbox</h2><p class="mu">Log in to see your messages and requests.</p><button class="btn" onclick="openAuth()">Log in or sign up</button>';
   $('#v').innerHTML='<h2>Inbox</h2><p class="mu">Loading\u2026</p>';
   const [b,c]=await Promise.all([sb.from('bookings').select('id,kind,status,guest_name,guest_phone,guest_is_minor,check_in,nights,viewing_at,amount_kes,booker_id,listings(title)').order('created_at',{ascending:false}),sb.from('conversations').select('id,seeker_id,listings(title)')]);
   const rows=b.data||[],when=x=>x.kind==='stay'?x.check_in+', '+x.nights+' night(s)':new Date(x.viewing_at).toLocaleString('en-KE'),
